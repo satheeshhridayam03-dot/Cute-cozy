@@ -1,0 +1,65 @@
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cute & Cozy</title>
+
+  <style>
+    body {
+      background: #fff0f5;
+      font-family: Arial, sans-serif;
+      text-align: center;
+      color: #765363;
+      padding: 25px;
+    }
+
+    h1, h2 {
+      color: #b83265;
+    }
+
+    .card {
+      background: white;
+      padding: 30px;
+      border-radius: 20px;
+      margin: 30px auto;
+      max-width: 400px;
+    }
+
+    button {
+      background: #e75480;
+      color: white;
+      border: none;
+      padding: 15px 25px;
+      border-radius: 25px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>🌸 Cute & Cozy 🌸</h1>
+  <p>Welcome to my first website!</p>
+
+  <div class="card">
+    <h2>Hello, Beautiful!</h2>
+    <p>A little space filled with love and happiness.</p>
+
+    <button onclick="sayHello()">Click Me 💖</button>
+
+    <p id="message"></p>
+  </div>
+
+  <footer>Made with love ♡</footer>
+
+  <script>
+    function sayHello() {
+      document.getElementById("message").textContent =
+        "Thank you for visiting Cute & Cozy!";
+    }
+  </script>
+
+</body>
+</html>
