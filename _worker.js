@@ -8,6 +8,13 @@ const cookie=(val,max)=>'cozy_session='+val+'; Path=/; HttpOnly; Secure; SameSit
 async function authorized(req,env){const t=(req.headers.get('Cookie')||'').match(/(?:^|; )cozy_session=([^;]+)/)?.[1]||'';const [expiry,nonce,sig]=t.split('.');return !!(sig&&nonce&&Number(expiry)>Date.now()&&Number(expiry)<Date.now()+28801000&&eq(sig,await sign(env.ADMIN_PASSWORD,expiry+'.'+nonce)))}
 async function init(db){await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, data TEXT NOT NULL)'),db.prepare('CREATE TABLE IF NOT EXISTS attempts (ip TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL)')]);}
 async function list(db){return (await db.prepare('SELECT data FROM products ORDER BY id').all()).results.map(r=>JSON.parse(r.data))}
+const DEFAULT_TAGLINE='Light up your space with love and fragrance.';
+async function heroSettings(db){
+ const table=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='site_settings'").first();
+ if(!table)return {photo:'',tagline:DEFAULT_TAGLINE};
+ const row=await db.prepare("SELECT data FROM site_settings WHERE key='hero'").first();
+ return row?JSON.parse(row.data):{photo:'',tagline:DEFAULT_TAGLINE};
+}
 const idOk=s=>/^(CC-\d{4}|new-[a-f0-9-]{36})$/.test(s);
 const mediaOk=s=>/^\/media\/[a-f0-9-]{36}\.(jpg|png|webp|mp4)$/.test(s);
 async function upload(file,kind,env){
@@ -44,6 +51,7 @@ export default {async fetch(req,env){
  if(p.startsWith('/media/')){if(!['GET','HEAD'].includes(req.method))return new Response('Not allowed',{status:405});try{return await serveMedia(req,env,p)}catch{return new Response('Media temporarily unavailable',{status:503})}}
  if(!p.startsWith('/api/'))return env.ASSETS.fetch(req);
  if(p==='/api/catalog'&&req.method==='GET'){try{return json({products:await list(env.DB)})}catch{return json({products:[],unavailable:true},503)}}
+ if(p==='/api/hero'&&req.method==='GET'){try{return json(await heroSettings(env.DB))}catch{return json({error:'Hero settings temporarily unavailable.'},503)}}
  if(!env.DB||!env.MEDIA||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<16)return json({error:'Setup required: connect DB and MEDIA bindings and set ADMIN_PASSWORD (16+ characters).'},503);
  if(req.method!=='GET'&&req.headers.get('Origin')!==u.origin)return json({error:'Invalid origin.'},403);
  try{
@@ -61,6 +69,23 @@ export default {async fetch(req,env){
  if(p==='/api/logout'&&req.method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
  if(!await authorized(req,env))return json({error:'Please sign in.'},401);
  if(p==='/api/admin'&&req.method==='GET')return json({products:await list(env.DB)});
+ if(p==='/api/hero'&&req.method==='POST'){
+  if(Number(req.headers.get('Content-Length')||0)>5*1024*1024)return json({error:'Upload is too large.'},413);
+  const f=await req.formData(),tagline=String(f.get('tagline')||'').trim();
+  if(!tagline||tagline.length>180)return json({error:'Enter a tagline of 1–180 characters.'},400);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, data TEXT NOT NULL)').run();
+  const old=await heroSettings(env.DB);
+  let created=null;
+  try{
+   created=await upload(f.get('photo'),'photo',env);
+   const data={photo:created||old.photo||'',tagline};
+   await env.DB.prepare("INSERT INTO site_settings VALUES ('hero',?) ON CONFLICT(key) DO UPDATE SET data=excluded.data").bind(JSON.stringify(data)).run();
+   return json({ok:true,...data});
+  }catch(e){
+   if(created)await env.MEDIA.delete(created.slice(7)).catch(()=>{});
+   return json({error:e.message?.startsWith('Use ')||e.message?.includes('must be under')?e.message:'Unable to save hero settings. Try again.'},400);
+  }
+ }
  if(p==='/api/product'&&req.method==='POST'){
   if(Number(req.headers.get('Content-Length')||0)>26*1024*1024)return json({error:'Upload is too large.'},413);
   const f=await req.formData(),id=String(f.get('id')||'');

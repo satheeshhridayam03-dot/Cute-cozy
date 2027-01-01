@@ -3,16 +3,50 @@
 </style></head><body><main><header><div><div class="brand">Cute &amp; Cozy</div><div class="sub">Store admin</div></div><a href="/">View website ↗</a></header>
 <div id="notice" role="status" hidden></div>
 <form id="login" hidden><h1>Welcome back</h1><p>Sign in to manage your candle collection.</p><label for="password">Admin password</label><input id="password" type="password" autocomplete="current-password" required><button class="full">Sign in</button></form>
-<div id="dashboard" hidden><div class="toolbar"><div><h1>Your products</h1><p id="count"></p></div><button id="logout" class="secondary">Sign out</button></div><button id="add" class="full">+ Add new product</button>
+<div id="dashboard" hidden><div class="toolbar"><div><h1>Your products</h1><p id="count"></p></div><button id="logout" class="secondary">Sign out</button></div><button id="heroOpen" type="button" class="secondary full" style="margin:0 0 14px">Change hero image &amp; tagline</button>
+<form id="heroEditor" hidden>
+<h2>Homepage hero</h2><p>Update the main photo and the message below it.</p>
+<p id="heroNotice" role="status" hidden></p>
+<img id="heroPreview" alt="Current hero photo" style="display:block;width:min(100%,230px);aspect-ratio:4/5;object-fit:cover;border-radius:12px">
+<label for="heroPhoto">New hero photo (optional)</label><input id="heroPhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"><small>Choose a photo from your phone. Leave empty to keep the current photo.</small>
+<label for="heroTagline">Tagline below photo</label><input id="heroTagline" name="tagline" maxlength="180" required>
+<button id="heroSave" class="full">Save hero changes</button><button id="heroCancel" type="button" class="secondary full">Close</button>
+</form>
+<button id="add" class="full">+ Add new product</button>
 <form id="editor" hidden><h2 id="editTitle">New product</h2><input type="hidden" name="id"><label for="name">Product name</label><input id="name" name="name" maxlength="100" required placeholder="Rose candle"><label for="category">Category</label><select id="category" name="category"><option>Floral</option><option>Jar</option><option>Sculptural</option></select><label for="price">Price (₹)</label><input id="price" name="price" type="number" min="0" max="999999" step=".01" placeholder="Leave empty to ask via WhatsApp"><label for="stock">Availability</label><select id="stock" name="stock"><option>In stock</option><option>Out of stock</option><option>Ask availability</option></select><label for="photo">Product photo</label><input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"><small>Choose from your phone. Photos are resized when supported.</small><br><img id="preview" alt="Product photo preview" hidden><label for="video">Product video (optional)</label><input id="video" name="video" type="file" accept="video/mp4,.mp4"><small>MP4 only, up to 20 MB. Short videos work best.</small><div id="videoExisting" hidden><a id="videoLink" target="_blank" rel="noopener">View existing video</a><label><input type="checkbox" name="removeVideo" value="yes"> Remove existing video</label></div><button id="save" class="full">Save product</button><button id="cancel" type="button" class="secondary full">Cancel</button></form>
 <div class="toolbar"><label for="search" style="margin:0">Find a product</label></div><input id="search" type="search" placeholder="Search by name..." style="margin-bottom:16px"><div id="items"></div></div><p id="status">Connecting…</p></main>
 <script>
-const $=id=>document.getElementById(id), form=$('editor');let originals=[],changes=[],products=[],previewURL='';
+const $=id=>document.getElementById(id), form=$('editor');let originals=[],changes=[],products=[],previewURL='',defaultHero='',heroData=null,heroPreviewURL='';
 function notice(msg,success=false){$('notice').hidden=!msg;$('notice').textContent=msg;$('notice').className=success?'success':'';}
 async function api(path,opts={}){const r=await fetch('/api/'+path,{cache:'no-store',...opts});let data;try{data=await r.json()}catch{throw Error('Admin backend is not deployed yet. Complete the Cloudflare setup.')}if(!r.ok){const e=Error(data.error||'Unable to connect.');e.status=r.status;throw e}return data}
 function merge(){const map=new Map(originals.map(p=>[p.id,p]));for(const p of changes){if(p.deleted){map.delete(p.id);continue}const old=map.get(p.id);map.set(p.id,{...old,...p,photo:p.photo||old?.photo||''})}products=[...map.values()].sort((a,b)=>Number(b.id.startsWith('new-'))-Number(a.id.startsWith('new-')));render()}
 function render(){const items=$('items');items.replaceChildren();$('count').textContent=products.length+' products';const term=$('search').value.toLowerCase();for(const p of products.filter(p=>p.name.toLowerCase().includes(term))){const d=document.createElement('div');d.className='item';const img=document.createElement('img');img.src=p.photo;img.alt=p.name;img.loading='lazy';const info=document.createElement('div');info.className='info';const title=document.createElement('strong');title.textContent=p.name;const meta=document.createElement('span');meta.className='muted';meta.textContent=p.category+' · '+(p.price?'₹'+p.price:'Ask price')+' · '+p.stock+(p.video?' · Video':'');info.append(title,meta);const buttons=document.createElement('div');buttons.style.cssText='display:grid;gap:6px';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Edit';edit.onclick=()=>openEditor(p);const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=async()=>{if(!confirm('Delete '+p.name+' from the website?'))return;del.disabled=true;try{const f=new FormData();f.set('id',p.id);f.set('action','delete');await api('product',{method:'POST',body:f});changes=changes.filter(x=>x.id!==p.id);changes.push({id:p.id,deleted:true});merge();notice('Product deleted.',true)}catch(e){notice(e.message)}finally{del.disabled=false}};buttons.append(edit,del);d.append(img,info,buttons);items.append(d)}}
-async function load(){const response=await fetch('/',{cache:'no-store'});if(!response.ok)throw Error('Could not load your website.');const doc=new DOMParser().parseFromString(await response.text(),'text/html');originals=[...doc.querySelectorAll('.product[data-id]')].map(c=>({id:c.dataset.id,name:c.querySelector('h3').textContent,category:c.dataset.category,photo:c.querySelector('img').getAttribute('src'),price:'',stock:'Ask availability',video:''}));const data=await api('admin');changes=data.products;merge();$('login').hidden=true;$('dashboard').hidden=false;$('status').hidden=true}
+async function load(){const response=await fetch('/',{cache:'no-store'});if(!response.ok)throw Error('Could not load your website.');const doc=new DOMParser().parseFromString(await response.text(),'text/html');defaultHero=doc.getElementById('hero-photo')?.getAttribute('src')||'';originals=[...doc.querySelectorAll('.product[data-id]')].map(c=>({id:c.dataset.id,name:c.querySelector('h3').textContent,category:c.dataset.category,photo:c.querySelector('img').getAttribute('src'),price:'',stock:'Ask availability',video:''}));const data=await api('admin');changes=data.products;merge();$('login').hidden=true;$('dashboard').hidden=false;$('status').hidden=true}
+function heroMessage(msg,success=false){const el=$('heroNotice');el.hidden=!msg;el.textContent=msg;el.style.color=success?'#305d39':'#803b3a'}
+function showHeroPreview(src){if(heroPreviewURL){URL.revokeObjectURL(heroPreviewURL);heroPreviewURL=''}if(src)$('heroPreview').src=src;else $('heroPreview').removeAttribute('src')}
+function fillHero(){showHeroPreview(heroData.photo||defaultHero);$('heroTagline').value=heroData.tagline;$('heroPhoto').value=''}
+$('heroOpen').onclick=async()=>{
+ const button=$('heroOpen');button.disabled=true;heroMessage('');notice('');
+ try{
+  heroData=await api('hero');fillHero();$('heroEditor').hidden=false;
+  $('heroEditor').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(e){notice(e.message)}finally{button.disabled=false}
+};
+$('heroCancel').onclick=()=>{$('heroEditor').hidden=true;showHeroPreview('');heroMessage('')};
+$('heroPhoto').onchange=()=>{
+ const f=$('heroPhoto').files[0];showHeroPreview(heroData?.photo||defaultHero);
+ if(f){heroPreviewURL=URL.createObjectURL(f);$('heroPreview').src=heroPreviewURL}
+};
+$('heroEditor').onsubmit=async e=>{
+ e.preventDefault();heroMessage('');const button=$('heroSave');button.disabled=true;$('heroCancel').disabled=true;button.textContent='Saving…';
+ try{
+  const f=new FormData();f.set('tagline',$('heroTagline').value.trim());
+  const photo=await resizePhoto($('heroPhoto').files[0]);
+  if(photo){if(photo.size>4*1024*1024)throw Error('Photo must be under 4 MB.');f.set('photo',photo)}
+  heroData=await api('hero',{method:'POST',body:f});fillHero();
+  heroMessage('Homepage updated! Refresh your website to see the changes.',true);
+ }catch(e){heroMessage(e.message)}finally{button.disabled=false;$('heroCancel').disabled=false;button.textContent='Save hero changes'}
+};
 function preview(src){if(previewURL){URL.revokeObjectURL(previewURL);previewURL=''}$('preview').hidden=!src;if(src)$('preview').src=src;else $('preview').removeAttribute('src')}
 function openEditor(p){form.reset();form.hidden=false;$('editTitle').textContent=p?'Edit product':'New product';form.elements.id.value=p?.id||'new-'+crypto.randomUUID();form.elements.name.value=p?.name||'';form.elements.category.value=p?.category||'Floral';form.elements.price.value=p?.price||'';form.elements.stock.value=p?.stock||'In stock';preview(p?.photo);$('videoExisting').hidden=!p?.video;if(p?.video)$('videoLink').href=p.video;form.scrollIntoView({behavior:'smooth',block:'start'})}
 $('photo').onchange=()=>{const f=$('photo').files[0];if(f){preview('');previewURL=URL.createObjectURL(f);$('preview').src=previewURL;$('preview').hidden=false}};
